@@ -8,6 +8,7 @@
     "watch": "webpack --mode \"development\" -w",
     "build": "webpack --mode \"production\"",
     "build-binaries": "ts-node ./tools/build-binaries.ts",
+    "build-msi": "powershell -ExecutionPolicy Bypass -File ./tools/build-msi.ps1",
     "test": "mocha test/**/*.spec.ts",
     "test:receive": "mocha test/01receive/**/*.spec.ts",
     "test:send": "mocha test/02send/**/*.spec.ts"

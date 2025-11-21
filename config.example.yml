@@ -9,6 +9,13 @@
 # send = Only send items from the queue folder, but do not run the SMTP server to accept emails
 mode: full
 
+# Optional: logging configuration
+logging:
+  # Set to verbose to enable debug/trace logging
+  level: verbose
+  # Path to delivery log file containing metadata of delivered or rejected messages
+  deliveryLogPath: logs/delivery.log
+
 # Required (in 'full' and 'send' mode): App. registration information
 send:
   appReg:

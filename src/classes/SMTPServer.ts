@@ -62,28 +62,43 @@ export class SMTPServer
 
     #onConnect: SMTPServerOptions['onConnect'] = (session, callback)=>
     {
+        log('verbose', `Incoming connection from ${session.remoteAddress}`);
         if(Config.isIpAllowed(session.remoteAddress))
         {
             this.#rateLimiter.consume('all').then((rateLimit)=>{
                 callback();
             }).catch((rateLimit: RateLimiterRes)=>{
                 callback(new Error(`Rate limit exceeded. Try again in ${Math.ceil(rateLimit.msBeforeNext/1000)} seconds`));
+                log('warn', `Rate limit exceeded for ${session.remoteAddress}`);
             });
         }
         else
+        {
+            log('warn', `Rejected connection from disallowed IP ${session.remoteAddress}`);
             callback(new Error(`IP ${session.remoteAddress} is not allowed to connect`));
+        }
     };
 
     #onAuth: SMTPServerOptions['onAuth'] = (auth, session, callback)=>
     {
         this.#authLimiter.consume(session.remoteAddress).then((rateLimit)=>{
             if(!auth.username || !auth.password)
+            {
+                log('warn', `Authentication attempt with unsupported method from ${session.remoteAddress}`);
                 callback(new Error('Unsupported authentication method'));
+            }
             else if(Config.isUserAllowed(auth.username, auth.password))
+            {
+                log('verbose', `Authentication succeeded for ${auth.username} from ${session.remoteAddress}`);
                 callback(null, {user: auth.username});
+            }
             else
+            {
+                log('warn', `Invalid login for ${auth.username || 'unknown user'} from ${session.remoteAddress}`);
                 callback(new Error('Invalid login'));
+            }
         }).catch((rateLimit: RateLimiterRes)=>{
+            log('warn', `Too many failed logins from ${session.remoteAddress}`);
             callback(new Error(`Too many failed logins`));
         });
     };
@@ -91,9 +106,15 @@ export class SMTPServer
     #onMailFrom: SMTPServerOptions['onMailFrom'] = (address, session, callback)=>
     {
         if(Config.isFromAllowed(address.address, session.user))
+        {
+            log('verbose', `MAIL FROM accepted: ${address.address}`);
             callback();
+        }
         else
+        {
+            log('warn', `MAIL FROM rejected: ${address.address}`);
             callback(new Error(`FROM "${address.address}" not allowed`));
+        }
     };
 
     #onData: SMTPServerOptions['onData'] = (stream, session, callback)=>
@@ -103,6 +124,9 @@ export class SMTPServer
             callback(new Error('Missing FROM'));
             return;
         }
+
+        const recipients = session.envelope.rcptTo?.map(r=>r.address).join(', ') ?? 'unknown recipients';
+        log('verbose', `Receiving message ${session.id} from ${session.remoteAddress} for ${recipients}`);
 
         const mail = new MailComposer({
             messageId: session.id,
