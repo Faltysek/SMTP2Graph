@@ -10,6 +10,12 @@ if(baseDir) process.chdir(baseDir);
 export interface IConfig
 {
     mode: 'full'|'receive'|'send';
+    logging?: {
+        /** Enable verbose logging */
+        level?: 'info'|'verbose';
+        /** Path to delivery log file */
+        deliveryLogPath?: string;
+    }
     send?: {
         appReg: {
             /** The tenant name (the part that comes before .onmicrosoft.com) */
@@ -135,6 +141,10 @@ export class Config
             throw new InvalidConfig(`Property "httpProxy.username" is defined without "httpProxy.password"`);
         else if(this.#config.httpProxy?.password && !this.#config.httpProxy.username)
             throw new InvalidConfig(`Property "httpProxy.password" is defined without "httpProxy.username"`);
+        else if(this.#config.logging?.level && !['info','verbose'].includes(this.#config.logging.level))
+            throw new InvalidConfig(`Property "logging.level" should be "info" or "verbose"`);
+        else if(this.#config.logging?.deliveryLogPath && typeof this.#config.logging.deliveryLogPath !== 'string')
+            throw new InvalidConfig(`Property "logging.deliveryLogPath" should be a string`);
     }
 
     static get mode()
@@ -292,6 +302,16 @@ export class Config
     static get smtpAuthLimitLimit()
     {
         return this.#config.receive?.authLimit?.limit ?? 10;
+    }
+
+    static get logLevel()
+    {
+        return this.#config.logging?.level ?? (DEBUG?'verbose':'info');
+    }
+
+    static get deliveryLogPath()
+    {
+        return this.#config.logging?.deliveryLogPath ?? 'logs/delivery.log';
     }
 
     static get httpProxyHost()

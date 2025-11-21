@@ -8,6 +8,7 @@ import { ConfidentialClientApplication } from '@azure/msal-node';
 import { Config } from './Config';
 import { UnrecoverableError } from './Constants';
 import { MsalProxy } from './MsalProxy';
+import { IDeliveryLogEntry, logDelivery } from './Logger';
 
 export class MailboxAccessDenied extends UnrecoverableError { }
 export class InvalidMailContent extends UnrecoverableError { }
@@ -36,14 +37,11 @@ export class Mailer
     static async sendEml(filePath: string)
     {
         return this.#sendSemaphore.runExclusive(async ()=>{
+            const metadata = await this.getMailMetadata(filePath);
+
             // Determine the sender
-            let sender = Config.forceMailbox;
-            if(!sender) // There's no forced sender in the config, so we get it from the mail data
-            {
-                const senderObj = await this.#findSender(filePath);
-                if(!senderObj) throw new UnrecoverableError('No sender/from address defined');
-                sender = senderObj.address;
-            }
+            let sender = Config.forceMailbox ?? metadata.sender;
+            if(!sender) throw new UnrecoverableError('No sender/from address defined');
 
             // Fetch an accesstoken if needed
             const token = await this.#aquireToken();
@@ -62,26 +60,45 @@ export class Mailer
                     },
                     proxy: Config.httpProxyConfig,
                 });
+
+                await logDelivery({
+                    status: 'delivered',
+                    file: filePath,
+                    sender,
+                    subject: metadata.subject,
+                    recipients: metadata.recipients,
+                });
             } catch(error: any) {
+                let transformedError: unknown = error;
+
                 if(isAxiosError(error) && error.response?.data)
                 {
                     const data = error.response?.data;
                     if('error' in data && 'code' in data.error)
                     {
                         if(data.error.code === 'ErrorAccessDenied')
-                            throw new MailboxAccessDenied(`Access to mailbox "${sender}" denied`);
+                            transformedError = new MailboxAccessDenied(`Access to mailbox "${sender}" denied`);
                         else if(data.error.code === 'ErrorMimeContentInvalidBase64String')
-                            throw new InvalidMailContent(`Invalid content for mail "${filePath}"`);
+                            transformedError = new InvalidMailContent(`Invalid content for mail "${filePath}"`);
                         else if(data.error.code === 'ErrorMessageSizeExceeded')
-                            throw new MessageSizeExceeded(`The message exceeds the maximum supported size for mail "${filePath}"`);
+                            transformedError = new MessageSizeExceeded(`The message exceeds the maximum supported size for mail "${filePath}"`);
                         else
-                            throw new Error(JSON.stringify(data.error));
+                            transformedError = new Error(JSON.stringify(data.error));
                     }
                     else
-                        throw data;
+                        transformedError = data;
                 }
-                else
-                    throw error;
+
+                await logDelivery({
+                    status: 'rejected',
+                    file: filePath,
+                    sender,
+                    subject: metadata.subject,
+                    recipients: metadata.recipients,
+                    error: String(transformedError),
+                });
+
+                throw transformedError;
             } finally {
                 readStream.destroy();
             }
@@ -142,8 +159,7 @@ export class Mailer
         return new Promise(r=>setTimeout(r, ms));
     }
 
-    /** Get sender address from EML/RFC822 data */
-    static async #findSender(filePath: string)
+    static async getMailMetadata(filePath: string): Promise<{sender?: string, recipients: string[], subject?: string, messageId?: string}>
     {
         const readStream = fs.createReadStream(filePath);
         const reader = readline.createInterface({
@@ -151,22 +167,48 @@ export class Mailer
             crlfDelay: Infinity, // To treat \r\n and \n the same
         });
 
+        const headers: string[] = [];
+        let currentHeader = '';
+
         for await(const line of reader)
         {
-            if(line === '') // We've reached the end of the headers?
-                break;
-            else if(line.toLowerCase().startsWith('sender:') || line.toLowerCase().startsWith('from:')) // Found the sender?
+            if(line === '')
             {
-                const parsed = addressparser(line.substring(line.indexOf(':')+1), {flatten: true});
-                if(parsed.length && parsed[0].address) // We got an address?
-                {
-                    readStream.destroy();
-                    return parsed[0];
-                }
+                if(currentHeader) headers.push(currentHeader);
+                break;
+            }
+            else if(line.startsWith(' ') || line.startsWith('\t'))
+                currentHeader += line.trim();
+            else
+            {
+                if(currentHeader) headers.push(currentHeader);
+                currentHeader = line;
             }
         }
 
         readStream.destroy();
+
+        const getAddresses = (headerName: string): string[] =>
+        {
+            const header = headers.find(h=>h.toLowerCase().startsWith(`${headerName.toLowerCase()}:`));
+            if(!header) return [];
+            const parsed = addressparser(header.substring(header.indexOf(':')+1), {flatten: true});
+            return parsed.filter(p=>p.address).map(p=>p.address!);
+        };
+
+        const sender = getAddresses('sender')[0] || getAddresses('from')[0];
+        const to = getAddresses('to');
+        const cc = getAddresses('cc');
+        const bcc = getAddresses('bcc');
+        const subject = headers.find(h=>h.toLowerCase().startsWith('subject:'))?.substring('subject:'.length).trim();
+        const messageId = headers.find(h=>h.toLowerCase().startsWith('message-id:'))?.substring('message-id:'.length).trim();
+
+        return {
+            sender,
+            recipients: Array.from(new Set([...to, ...cc, ...bcc])),
+            subject,
+            messageId,
+        };
     }
 
     static async #aquireToken(): Promise<string>

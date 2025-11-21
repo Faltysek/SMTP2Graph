@@ -37,6 +37,7 @@ export class MailQueue
         this.#failedPath = path.join(rootPath, 'failed');
         this.#ensureFolderStructure();
         this.#startWatcher();
+        log('info', `Mail queue initialized at ${path.resolve(this.#rootPath)}${this.#paused?' (paused)':''}`);
     }
 
     get tempPath(): string
@@ -53,13 +54,19 @@ export class MailQueue
             log('error', `An error occured watching the queue folder`, {error});
         });
         this.#watcher.on('add', this.#onFileAdded.bind(this));
+        log('verbose', 'Started watching queue folder for new items');
     }
 
     async #onFileAdded(filePath: string)
     {
         const filename = path.basename(filePath);
-        log('verbose', `File "${filename}" appeared in the queue`);
-        
+        const metadata = await Mailer.getMailMetadata(filePath);
+        log('verbose', `File "${filename}" appeared in the queue`, {
+            recipients: metadata.recipients,
+            sender: metadata.sender,
+            subject: metadata.subject,
+        });
+
         try {
             await Mailer.sendEml(filePath);
             this.remove(filePath);
@@ -81,6 +88,7 @@ export class MailQueue
                 try {
                     this.#retryQueue.delete(filename); // Remove from queue
                     fs.renameSync(path.join(this.#queuePath, filename), path.join(this.#failedPath, filename)); // Move to failed dir
+                    log('warn', `Moved message "${filename}" to failed directory after exceeding retry limit`);
                 } catch(error) {
                     log('error', `Error moving file "${filename}" from queue to failed dir`, {error, filename});
                 }
@@ -90,6 +98,7 @@ export class MailQueue
                 const retryAfter = new Date();
                 retryAfter.setMinutes(retryAfter.getMinutes()+Config.sendRetryInterval);
                 this.#retryQueue.set(filename, {retryAfter, retryCount: (data?.retryCount || 0)+1});
+                log('warn', `Retrying message "${filename}" in ${Config.sendRetryInterval} minutes (attempt ${(data?.retryCount || 0)+1}/${Config.sendRetryLimit})`);
             }
 
             // Start/stop the queue if necessary
@@ -127,7 +136,9 @@ export class MailQueue
             for(const [filename,data] of this.#retryQueue)
             {
                 if(data.retryAfter.getTime() < Date.now()) // This item should be retried?
+                {
                     await this.#onFileAdded(path.join(this.#queuePath, filename));
+                }
             }
         });
     }

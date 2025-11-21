@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="SMTP2Graph" Language="1033" Version="$(var.ProductVersion)" Manufacturer="$(var.Manufacturer)" UpgradeCode="fac9eecf-48cf-407f-acfe-411f83c7476c">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" InstallPrivileges="elevated" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of SMTP2Graph is already installed." />
+    <MediaTemplate />
+
+    <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <Feature Id="ProductFeature" Title="SMTP2Graph" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+    </Feature>
+  </Product>
+
+  <Fragment>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFilesFolder">
+        <Directory Id="INSTALLFOLDER" Name="SMTP2Graph" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="SMTP2Graph" />
+      </Directory>
+    </Directory>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="AppFiles">
+      <Component Id="MainExecutable" Guid="2a091af5-28a6-445b-9ef3-6cb3f685470b">
+        <File Id="ExeFile" Source="$(var.BinaryPath)" Name="smtp2graph.exe" KeyPath="yes" />
+        <Shortcut Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Name="SMTP2Graph" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" Target="[INSTALLFOLDER]smtp2graph.exe" />
+        <RegistryValue Root="HKLM" Key="Software\SMTP2Graph" Name="Version" Type="string" Value="$(var.ProductVersion)" KeyPath="yes" />
+      </Component>
+
+      <Component Id="ConfigExample" Guid="0d5e6eb4-c03d-4557-b091-246e94722dba">
+        <File Id="ConfigExampleFile" Source="$(var.ConfigExamplePath)" Name="config.example.yml" />
+      </Component>
+
+      <Component Id="LicenseFile" Guid="fdd03308-8a9f-4433-85dc-5514a0d7971e">
+        <File Id="LicenseFileEntry" Source="$(var.LicensePath)" Name="LICENSE" />
+      </Component>
+
+      <Component Id="ReadmeFile" Guid="bed059c5-ed3b-4eab-a944-8178722dcbe9">
+        <File Id="ReadmeFileEntry" Source="$(var.ReadmePath)" Name="readme.md" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

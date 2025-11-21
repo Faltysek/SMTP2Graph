@@ -319,6 +319,23 @@
                     "type": "string"
                 }
             }
+        },
+        "logging": {
+            "title": "Logging configuration",
+            "type": "object",
+            "properties": {
+                "level": {
+                    "title": "Log level",
+                    "type": "string",
+                    "enum": ["info", "verbose"],
+                    "description": "Set to verbose to enable debug logging"
+                },
+                "deliveryLogPath": {
+                    "title": "Delivery log path",
+                    "type": "string",
+                    "description": "File path where delivered/rejected message metadata will be written"
+                }
+            }
         }
-	}
+    }
 }
